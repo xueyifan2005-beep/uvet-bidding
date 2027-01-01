@@ -1,75 +1,67 @@
-# Which ad impressions are worth a higher bid?
+# Optimizing ad bids on a fixed budget
 
-If I raise a bid by 10%, where can I cut spending to pay for it?
+Where should an advertiser raise bids, and where could they spend less to pay for those increases?
 
-[Criteo randomly varied ad bids](https://huggingface.co/datasets/criteo/uvet-benchmark) between 80% and 120% of the usual amount. I used that experiment to estimate when the extra spend paid off. The key question was how much I could learn from similar impressions.
+I tested a bidding rule on [Criteo’s UVET benchmark](https://huggingface.co/datasets/criteo/uvet-benchmark), a randomized experiment covering 86.7 million ad impressions. Across ten offline backtests, the rule produced an estimated **3.27% more ad value at 1.25% lower spend** than keeping every bid unchanged.
 
-## What the UVET paper did
+## Why look within a group?
 
-[Betlei et al.](https://openreview.net/forum?id=yaAz2Trarn) used a decision tree to group impressions by how value and cost changed with the bid. One group accounted for nearly half the impressions. For that group, the rule kept the usual bid 78% of the time and cut it by 10% the rest of the time.
+Criteo randomly assigned one of five bid multipliers, from 0.8× to 1.2×. That makes it possible to estimate how much extra value a higher bid buys for different kinds of traffic.
 
-I reconstructed the paper’s four groups (Tables 2 and 16), kept the tree fixed and used linear programming to allocate the budget. On the paper’s random split, I measured **0.96% more ad value and 0.14% more spend** than leaving bids unchanged. The budget constraint applies during training, so test spend can drift.
+In the [UVET paper](https://openreview.net/forum?id=yaAz2Trarn), Betlei and colleagues used a decision tree to group impressions by how their cost and value responded to a change in bid. In the four-group model I studied, one group accounted for nearly half the training impressions. The policy kept the usual bid 78% of the time for that group and cut it by 10% the rest of the time.
 
-## What I changed
+Could the advertiser do better by choosing *which* impressions to bid less on?
 
-I wanted to see if some impressions within that large group deserved higher bids. I used similar past impressions to suggest a bid, giving closer matches more weight (*Gaussian kernel smoothing*). I checked those suggestions on separate training records (*cross-fitting*).
+## How the bidding rule works
 
-I split each original group by suggested bid. Five possible bids gave me up to 20 groups. I then used linear programming to allocate spending across them. With few nearby examples, the model relied more on the original group’s cost and value curves.
+I kept the four groups and changed how the budget was allocated within them. For each impression, I estimated the cost and value of each bid using similar past impressions. Closer matches carried more weight through Gaussian kernel smoothing.
 
-## How much did similar examples matter?
+I used cross-fitting to check those recommendations. One part of the training data suggested bids, and a separate part showed how the five bid levels performed for impressions with each recommendation. Rotating those roles gave me estimates for up to 20 subgroups.
 
-An early version overspent by 21.88%. I added a test to see how the model would behave if I removed close matches from training.
+A linear program then allocated the budget across subgroups, giving priority to the largest expected gain per additional unit of spend. Where similar examples were scarce, the rule relied more on the broader group’s cost and value curves.
 
-Each impression has five anonymous features. I sorted the training values for each feature and divided them into ranges containing roughly equal numbers of records (*quantile binning*). Two impressions matched if they fell in the same range on **all five features**.
+## Results
 
-For the first impression in Criteo’s test file, the platform placed its usual bid. Here’s how my recommendation changed.
+All changes are relative to the usual bid. The test set contains 21.7 million impressions. Criteo’s anonymized value metric has no direct conversion to sales or profit.
 
-| Definition of a match | Matching training records | Model’s bid |
+| Bidding policy | Change in total ad value | Change in spend |
 | --- | ---: | ---: |
-| Narrow ranges, up to eight per feature | 2,033 | 10% higher |
-| Wider ranges, up to four per feature | 40,706 | 20% lower |
+| UVET, as reported in Table 2 | +0.95% | +0.13% |
+| My reconstruction of the UVET baseline | +0.96% | +0.14% |
+| Within-group allocation, excluding close matches | +3.27% | −1.25% |
 
-I kept matches together and randomly divided the groups into four sets, or *folds*. To score an impression, I trained on the other three folds. Both tests used this **grouped four-fold cross-validation** procedure.
+I reconstructed the four groups for the paper’s UVETuncl model and refit the allocation on the full training split, keeping the tree fixed. The last row averages ten grouped splits of the same records. I reserved 2% of the training budget after observing overspend in development. The baseline used the full budget.
 
-## Results on 21.7 million test impressions
+## How much did the result depend on similar traffic?
 
-After the overspend, I reserved 2% of the training budget. Changes below are relative to keeping every bid unchanged. Each row averages ten ways of grouping the same data.
+The paper split records at random. I added a separate robustness check because a model that relies on similar impressions may look better when near matches appear in both training and test data.
 
-| Matches excluded from training | Total ad value | Spend |
-| --- | ---: | ---: |
-| Close matches | +3.27% | −1.25% |
-| Wider range of matches | +1.75% | −0.23% |
+I divided each of the five features into ranges using training quantiles and kept records that matched on all five ranges together. In four-fold grouped cross-validation, each test impression was scored by a model trained on the other three folds.
 
-The gain shrank when fewer close examples were available. Criteo’s value metric is anonymized, so I can’t translate it into profit. I used the test set during development, and all records come from the same two weeks. I’d want to check the result on a later campaign.
+For a like-for-like comparison, I refit both allocations on the same training folds and used observed test spend to interpolate between precomputed policies. At equal spend, the estimated gain in value was 3.54% for my rule and 0.78% for the baseline, a difference of **2.76 percentage points**. When I widened the ranges to exclude more near matches, the difference fell to **0.98 percentage points**.
+
+The result is sensitive to how closely new traffic resembles past traffic. I used the test set during development, and all records cover the same two weeks. Performance on a later campaign remains an open question.
 
 <details>
-<summary>Comparing both methods at equal spend</summary>
+<summary>Find these comparisons in the results file</summary>
 
-I refit both allocations on the same remaining training records. I then used observed test spend to interpolate between policies computed in advance. This separate calculation estimates value at the original spending level.
-
-| Matches excluded | Reconstructed UVET | My rule | Difference in value uplift |
-| --- | ---: | ---: | ---: |
-| Close | +0.78% | +3.54% | +2.76 percentage points |
-| Wider | +0.79% | +1.77% | +0.98 percentage points |
-
-In [the results file](results/runs.csv), `_100` and `_98` indicate training budgets. The `_val` columns use validation spend to select a mix of policies. The last column gives the equal-spend estimate.
+The main result uses `grid8` with up to eight ranges per feature. The wider ranges use `grid4`. For each setting, compare `local` and `four_leaf` in the `value_at_equal_spend` column. The results table above uses `value_98` and `spend_98` for the new rule and `value_100` and `spend_100` for the full-budget baseline.
 
 </details>
 
-## Reproduce the results
+## Reproduce the analysis
 
-Use Python 3.13 to view the saved results.
+[View the individual runs](results/runs.csv) or print a summary with Python 3.13.
 
 ```sh
 python -m pip install -r requirements.txt
 python evaluate.py --summary
 ```
 
-To reproduce the first impression (seed 31001) and rerun the experiment, allow 16 GB of disk space. The download uses curl and verifies SHA-256 hashes. [Criteo’s data license](https://creativecommons.org/licenses/by-nc-sa/4.0/) applies to the source files.
+To rerun the analysis, allow 16 GB of free disk space. The download uses curl and verifies SHA-256 hashes. The [dataset license](https://creativecommons.org/licenses/by-nc-sa/4.0/) applies to the source files.
 
 ```sh
 python prepare.py
-python evaluate.py --example
 python evaluate.py
 python -m unittest -v
 ```
