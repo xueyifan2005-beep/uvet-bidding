@@ -1,7 +1,7 @@
-# 哪些广告值得多出一点钱？
+# Which ads are worth a higher bid?
 
-广告预算固定，给一部分展示加价，就得从其他地方把钱省回来。
+With a fixed budget, bidding more on one impression means spending less somewhere else.
 
-我用 Criteo 的广告实验数据，估算同类广告多花一笔钱能换来多少额外价值，再据此调整出价。最后用历史数据做回测，看看同样的预算下，这样分配能不能比原来的方法更划算。
+I used Criteo’s UVET experiment to estimate when a higher bid was worth the extra cost. Then I replayed the bidding decisions on historical data to see how much ad value the new strategy could deliver at the same spend as the original one.
 
-[出价方法、回测结果和运行步骤（英文）](ANALYSIS.md)　[回测明细](results/runs.csv)
+[How the bidding rule works](ANALYSIS.md) · [Backtest results](results/runs.csv)
